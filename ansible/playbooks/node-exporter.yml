@@ -1,0 +1,229 @@
+---
+# node-exporter.yml - install prometheus node_exporter from the upstream
+# github release on every host in the `node_exporter` inventory group.
+#
+# - the version is pinned in vars/node_exporter.yml, bump it there to upgrade
+# - the tarball for each host's os/arch is checked against the release's
+#   sha256sums.txt
+# - every host runs the same flags (listen port, textfile collector dir) so
+#   the prometheus `node` job and infra-check see the same metrics everywhere
+# - linux runs it under systemd, macos under launchd
+#
+# run from ansible/:
+#   ansible-playbook -K -i inventory/botwerks.yaml playbooks/node-exporter.yml
+
+- name: install node_exporter from upstream releases
+  hosts: node_exporter
+  become: true
+  vars_files:
+    - vars/node_exporter.yml
+  vars:
+    node_exporter_dir: >-
+      {{ node_exporter_install_root }}/{{ node_exporter_version }}
+    # where to check the exporter from the host itself. loopback works for
+    # both an all-interfaces and a loopback-only listener.
+    node_exporter_local_probe: 127.0.0.1
+    node_exporter_local_url: >-
+      http://{{ node_exporter_local_probe }}:{{ node_exporter_port }}/metrics
+    # the address prometheus scrapes
+    node_exporter_scrape_url: >-
+      http://{{ inventory_hostname }}:{{ node_exporter_port }}/metrics
+    node_exporter_plist: >-
+      /Library/LaunchDaemons/{{ node_exporter_launchd_label }}.plist
+
+  handlers:
+    - name: restart node_exporter (linux)
+      listen: restart node_exporter
+      ansible.builtin.systemd_service:
+        name: node_exporter
+        state: restarted
+        daemon_reload: true
+      when: ansible_facts.system == 'Linux'
+
+    - name: restart node_exporter (macos)
+      listen: restart node_exporter
+      community.general.launchd:
+        name: "{{ node_exporter_launchd_label }}"
+        state: restarted
+      when: ansible_facts.system == 'Darwin'
+
+  tasks:
+    - name: check there's a node_exporter release for this os and arch
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.system in ['Linux', 'Darwin']
+          - ansible_facts.architecture in node_exporter_arch_map
+        fail_msg: >-
+          no node_exporter release mapped for
+          {{ ansible_facts.system }}/{{ ansible_facts.architecture }}.
+          add it to node_exporter_arch_map in vars/node_exporter.yml.
+        quiet: true
+
+    # older hosts may have the distro package, which binds the same port
+    - name: retire the distro prometheus-node-exporter package
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: gather installed packages
+          ansible.builtin.package_facts:
+
+        - name: stop the distro node exporter service
+          ansible.builtin.systemd_service:
+            name: prometheus-node-exporter
+            state: stopped
+            enabled: false
+          when: "'prometheus-node-exporter' in ansible_facts.packages"
+
+        - name: remove the distro node exporter package
+          ansible.builtin.apt:
+            name: prometheus-node-exporter
+            state: absent
+          when: "'prometheus-node-exporter' in ansible_facts.packages"
+
+    - name: create the node_exporter group (linux)
+      ansible.builtin.group:
+        name: "{{ node_exporter_user }}"
+        system: true
+      when: ansible_facts.system == 'Linux'
+
+    - name: create the node_exporter user (linux)
+      ansible.builtin.user:
+        name: "{{ node_exporter_user }}"
+        group: "{{ node_exporter_user }}"
+        comment: prometheus node_exporter
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+      when: ansible_facts.system == 'Linux'
+
+    - name: create the install and textfile directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        mode: "0755"
+      loop:
+        - "{{ node_exporter_dir }}"
+        - "{{ node_exporter_textfile_dir }}"
+
+    - name: download {{ node_exporter_version }} and verify its checksum
+      ansible.builtin.get_url:
+        url: "{{ node_exporter_tarball_url }}"
+        dest: "{{ node_exporter_install_root }}/{{ node_exporter_tarball }}"
+        checksum: "sha256:{{ node_exporter_checksum_url }}"
+        owner: root
+        mode: "0644"
+
+    # plain tar rather than ansible.builtin.unarchive, which insists on gnu
+    # tar and fails with the bsd tar that ships on macos
+    - name: unpack the release
+      ansible.builtin.command:
+        argv:
+          - tar
+          - -xzf
+          - "{{ node_exporter_install_root }}/{{ node_exporter_tarball }}"
+          - -C
+          - "{{ node_exporter_dir }}"
+          - --strip-components=1
+        creates: "{{ node_exporter_dir }}/node_exporter"
+
+    # force replaces the plain binary the old botwerks playbook copied here
+    - name: point /usr/local/bin/node_exporter at {{ node_exporter_version }}
+      ansible.builtin.file:
+        src: "{{ node_exporter_dir }}/node_exporter"
+        dest: /usr/local/bin/node_exporter
+        state: link
+        force: true
+      notify: restart node_exporter
+
+    - name: install and start the systemd unit (linux)
+      when: ansible_facts.system == 'Linux'
+      block:
+        - name: install the systemd unit
+          ansible.builtin.template:
+            src: templates/node_exporter.service.j2
+            dest: /etc/systemd/system/node_exporter.service
+            owner: root
+            group: root
+            mode: "0644"
+          notify: restart node_exporter
+
+        - name: enable and start node_exporter
+          ansible.builtin.systemd_service:
+            name: node_exporter
+            enabled: true
+            state: started
+            daemon_reload: true
+
+    - name: install and start the launchd daemon (macos)
+      when: ansible_facts.system == 'Darwin'
+      block:
+        # launchd opens the log as the job user, so it has to exist first
+        - name: create the log file
+          ansible.builtin.file:
+            path: "{{ node_exporter_darwin_log }}"
+            state: touch
+            owner: nobody
+            mode: "0644"
+            modification_time: preserve
+            access_time: preserve
+
+        - name: install the launchd plist
+          ansible.builtin.template:
+            src: templates/node_exporter.plist.j2
+            dest: "{{ node_exporter_plist }}"
+            owner: root
+            group: wheel
+            mode: "0644"
+            validate: plutil -lint %s
+          notify: restart node_exporter
+
+        - name: enable and start node_exporter
+          community.general.launchd:
+            name: "{{ node_exporter_launchd_label }}"
+            enabled: true
+            state: started
+
+    - name: apply any pending restart before checking the exporter
+      ansible.builtin.meta: flush_handlers
+
+    # nothing is running in check mode, so skip the checks there
+    - name: check the exporter is serving the expected version
+      when: not ansible_check_mode
+      block:
+        - name: wait for node_exporter to listen
+          ansible.builtin.wait_for:
+            host: "{{ node_exporter_local_probe }}"
+            port: "{{ node_exporter_port }}"
+            timeout: 30
+
+        - name: fetch metrics on the host
+          ansible.builtin.uri:
+            url: "{{ node_exporter_local_url }}"
+            return_content: true
+          register: node_exporter_scrape
+
+        - name: check the running version is {{ node_exporter_version }}
+          ansible.builtin.assert:
+            that:
+              - node_exporter_scrape.content is search(node_exporter_running_re)
+            fail_msg: >-
+              {{ inventory_hostname }} is not serving node_exporter
+              {{ node_exporter_version }}
+            quiet: true
+
+        - name: check the scrape address answers from the controller
+          ansible.builtin.uri:
+            url: "{{ node_exporter_scrape_url }}"
+          delegate_to: localhost
+          become: false
+          when: not node_exporter_is_private
+
+        - name: check a private exporter is closed from the controller
+          ansible.builtin.wait_for:
+            host: "{{ inventory_hostname }}"
+            port: "{{ node_exporter_port }}"
+            state: stopped
+            timeout: 5
+          delegate_to: localhost
+          become: false
+          when: node_exporter_is_private

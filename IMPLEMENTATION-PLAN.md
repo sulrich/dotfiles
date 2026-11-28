@@ -51,10 +51,31 @@ from one systemd unit with the same flags everywhere.
 `/opt/node_exporter/<version>/node_exporter`, the service is enabled, and the
 controller can fetch `http://<fqdn>:9100/metrics` with the expected
 `node_exporter_build_info` version. a rerun reports no changes.
-**tests**: `tests/node-exporter-arch.yml` (arch mapping and download urls,
-runs on localhost); `--syntax-check`; yamllint; `--check --diff` against one
-host, then a real run (needs sudo, run by hand).
-**status**: not started
+**tests**: `tests/node-exporter-vars.yml` (arch mapping, download urls,
+running-version check against a real build_info line, per-host listen
+address); `--syntax-check`; yamllint; `--check --diff` against one host, then
+a real run (needs ssh agent + sudo, run by hand).
+**status**: in progress. playbook, templates and var tests done and passing.
+not yet run against a real host: from the claude session ssh to argon can't
+use the agent key and sudo on krypton needs a password.
+
+added hosts (2026-11-28): bert (linux amd64), krypton (macos arm64, launchd),
+elmo (remote vm, exporter bound to 127.0.0.1).
+
+found while testing: inventory host vars rank below play vars_files, so a
+default `node_exporter_listen_address` in the vars file would have silently
+exposed elmo on 9100. the vars file now reads it with `default('')` and a test
+covers it.
+
+## stage 2b: scrape path for elmo
+
+**goal**: prometheus scrapes elmo's loopback-only exporter without opening 9100
+to the internet, and the series keep `instance="elmo.botwerks.net:9100"`.
+**success criteria**: `up{job="node",instance="elmo.botwerks.net:9100"} == 1`
+in grafana; `nc -z elmo.botwerks.net 9100` from outside fails.
+**tests**: the playbook's closed-port check; a prometheus query.
+**status**: not started, waiting on where prometheus runs and whether to use
+an ssh tunnel or an existing wireguard/tailscale link.
 
 ## stage 3: textfile collector for apt and reboot state
 

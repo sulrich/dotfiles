@@ -7,9 +7,18 @@ botwerks_int:
     host-a.example.net:
     host-b.example.net:
 
+# remote vms. a loopback listen address keeps 9100 off the internet;
+# prometheus scrapes it through a tunnel.
 botwerks_ext:
   hosts:
     host-c.example.net:
+      node_exporter_listen_address: 127.0.0.1
+
+# macs, kept out of botwerks_int so the apt playbooks skip them
+botwerks_macs:
+  hosts:
+    host-d.example.net:
+      ansible_connection: local
 
 # raspberry pis, also members of botwerks_int
 botwerks_pis:
@@ -21,3 +30,4 @@ node_exporter:
   children:
     botwerks_int:
     botwerks_ext:
+    botwerks_macs:

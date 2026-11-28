@@ -1,0 +1,108 @@
+---
+# checks vars/node_exporter.yml (arch mapping, release urls, the running
+# version check, per-host listen address) without touching any host.
+# run from ansible/:
+#   ansible-playbook -i inventory/botwerks.example.yaml \
+#     tests/node-exporter-vars.yml
+- name: node_exporter vars (arch, urls, version check)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../playbooks/vars/node_exporter.yml
+  vars:
+    cases:
+      - {machine: x86_64, arch: amd64}
+      - {machine: aarch64, arch: arm64}
+      - {machine: armv7l, arch: armv7}
+      - {machine: armv6l, arch: armv6}
+      # macos reports apple silicon as arm64, not aarch64
+      - {machine: arm64, arch: arm64}
+
+  tasks:
+    - name: kernel machine names map to release arch names
+      ansible.builtin.assert:
+        that:
+          - node_exporter_arch_map[item.machine] == item.arch
+        fail_msg: "{{ item.machine }} should map to {{ item.arch }}"
+      loop: "{{ cases }}"
+
+    - name: unknown machine names are not in the map
+      ansible.builtin.assert:
+        that:
+          - "'mips' not in node_exporter_arch_map"
+
+    - name: tarball url points at the github release for the version and arch
+      # task vars outrank vars_files, so these override the pinned values
+      vars:
+        node_exporter_version: "9.9.9"
+        node_exporter_os: linux
+        node_exporter_arch: arm64
+      ansible.builtin.assert:
+        that:
+          - node_exporter_tarball_url ==
+            'https://github.com/prometheus/node_exporter/releases/download/v9.9.9/node_exporter-9.9.9.linux-arm64.tar.gz'
+          - node_exporter_checksum_url ==
+            'https://github.com/prometheus/node_exporter/releases/download/v9.9.9/sha256sums.txt'
+
+    - name: darwin hosts get the darwin tarball
+      vars:
+        node_exporter_version: "9.9.9"
+        node_exporter_os: darwin
+        node_exporter_arch: arm64
+      ansible.builtin.assert:
+        that:
+          - node_exporter_tarball == 'node_exporter-9.9.9.darwin-arm64.tar.gz'
+
+    # build_info line captured from argon on 2026-11-28
+    - name: running-version check matches only the pinned version
+      vars:
+        build_info: >-
+          node_exporter_build_info{branch="HEAD",goarch="arm64",goos="linux",goversion="go1.22.5",revision="f1e0e8360aa60b6cb5e5cc1560bed348fc2c1895",tags="unknown",version="1.8.2"}
+          1
+      block:
+        - name: a host on the pinned version passes
+          vars:
+            node_exporter_version: "1.8.2"
+          ansible.builtin.assert:
+            that:
+              - build_info is search(node_exporter_running_re)
+
+        - name: a host on an older version fails
+          vars:
+            node_exporter_version: "1.13.1"
+          ansible.builtin.assert:
+            that:
+              - build_info is not search(node_exporter_running_re)
+
+        - name: dots in the version are literal
+          vars:
+            node_exporter_version: "1x8x2"
+          ansible.builtin.assert:
+            that:
+              - build_info is not search(node_exporter_running_re)
+
+# inventory host vars rank below vars_files, so per-host settings like
+# node_exporter_listen_address must not be defined in vars/node_exporter.yml.
+# the hosts come from the example inventory.
+- name: node_exporter per-host listen address
+  hosts: host-a.example.net,host-c.example.net
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../playbooks/vars/node_exporter.yml
+
+  tasks:
+    - name: a host with no listen address listens on every interface
+      ansible.builtin.assert:
+        that:
+          - node_exporter_listen == ':9100'
+          - not node_exporter_is_private
+      when: inventory_hostname == 'host-a.example.net'
+
+    - name: a loopback listen address from the inventory is kept
+      ansible.builtin.assert:
+        that:
+          - node_exporter_listen == '127.0.0.1:9100'
+          - node_exporter_is_private
+      when: inventory_hostname == 'host-c.example.net'
