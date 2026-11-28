@@ -17,3 +17,6 @@ openconfig/oc-path-list.*
 openconfig/*.csv
 s3cfg
 ssh/darwin/99-client.cfg
+
+# home network inventory, kept out of the public repo
+ansible/inventory/botwerks.yaml

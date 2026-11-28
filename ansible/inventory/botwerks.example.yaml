@@ -1,0 +1,23 @@
+---
+# botwerks home network inventory layout. copy to botwerks.yaml (gitignored)
+# and fill in the real hosts. use fqdns, the prometheus `node` job and
+# infra-check identify hosts as <fqdn>:9100.
+botwerks_int:
+  hosts:
+    host-a.example.net:
+    host-b.example.net:
+
+botwerks_ext:
+  hosts:
+    host-c.example.net:
+
+# raspberry pis, also members of botwerks_int
+botwerks_pis:
+  hosts:
+    host-b.example.net:
+
+# every host that should run node_exporter
+node_exporter:
+  children:
+    botwerks_int:
+    botwerks_ext:
