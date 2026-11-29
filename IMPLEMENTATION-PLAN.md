@@ -62,6 +62,20 @@ use the agent key and sudo on krypton needs a password.
 added hosts (2026-11-28): bert (linux amd64), krypton (macos arm64, launchd),
 elmo (remote vm, exporter bound to 127.0.0.1).
 
+target list (2026-11-29), from the `node` job's static_configs in prometheus on
+argon (`http://argon.botwerks.net:9090/prometheus`):
+
+| target | state | managed by |
+| --- | --- | --- |
+| argon, nitrox | up, aarch64, 1.8.2 | node-exporter.yml |
+| bert | down, 9100 refused | node-exporter.yml |
+| adsb-zenith | down, 9100 refused | node-exporter.yml |
+| usi-gw.zenith | up, freebsd, 1.11.0 | opnsense os-node_exporter plugin |
+| duluth-gw | up | openwrt prometheus-node-exporter-lua |
+
+the `node_exporter` inventory group now lists its hosts explicitly to match
+that list. krypton is in the group but not yet in the prometheus config.
+
 found while testing: inventory host vars rank below play vars_files, so a
 default `node_exporter_listen_address` in the vars file would have silently
 exposed elmo on 9100. the vars file now reads it with `default('')` and a test
@@ -74,8 +88,8 @@ to the internet, and the series keep `instance="elmo.botwerks.net:9100"`.
 **success criteria**: `up{job="node",instance="elmo.botwerks.net:9100"} == 1`
 in grafana; `nc -z elmo.botwerks.net 9100` from outside fails.
 **tests**: the playbook's closed-port check; a prometheus query.
-**status**: not started, waiting on where prometheus runs and whether to use
-an ssh tunnel or an existing wireguard/tailscale link.
+**status**: on hold (2026-11-29). elmo is out of the `node_exporter` group
+until this is picked back up.
 
 ## stage 3: textfile collector for apt and reboot state
 
@@ -112,3 +126,6 @@ a "moved" note.
 **status**: not started
 
 ## commits
+
+- 817ac2a ansible: add botwerks inventory layout, keep real inventory out of git
+- 167e495 ansible: node_exporter from upstream releases for the whole fleet

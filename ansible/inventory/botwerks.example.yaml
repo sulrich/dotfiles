@@ -7,8 +7,13 @@ botwerks_int:
     host-a.example.net:
     host-b.example.net:
 
+# raspberry pis, also members of botwerks_int
+botwerks_pis:
+  hosts:
+    host-b.example.net:
+
 # remote vms. a loopback listen address keeps 9100 off the internet;
-# prometheus scrapes it through a tunnel.
+# prometheus has to reach it through a tunnel or vpn.
 botwerks_ext:
   hosts:
     host-c.example.net:
@@ -20,14 +25,17 @@ botwerks_macs:
     host-d.example.net:
       ansible_connection: local
 
-# raspberry pis, also members of botwerks_int
-botwerks_pis:
+# scraped by prometheus but with their own exporter packages (opnsense,
+# openwrt), so node-exporter.yml leaves them alone
+botwerks_appliances:
   hosts:
-    host-b.example.net:
+    gw-a.example.net:
 
-# every host that should run node_exporter
+# hosts node-exporter.yml installs to. keep this in step with the prometheus
+# `node` job's targets, minus botwerks_appliances.
 node_exporter:
-  children:
-    botwerks_int:
-    botwerks_ext:
-    botwerks_macs:
+  hosts:
+    host-a.example.net:
+    host-b.example.net:
+    host-c.example.net:
+    host-d.example.net:
