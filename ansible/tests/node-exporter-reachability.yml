@@ -1,0 +1,99 @@
+---
+# exercises playbooks/tasks/node-exporter-reachability.yml against a fake
+# exporter on loopback. no sudo, no remote hosts. run from ansible/:
+#   ansible-playbook tests/node-exporter-reachability.yml
+#
+# the "fatal" lines in the output are the expected failures, caught by rescue.
+- name: node_exporter reachability checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    open_port: 19100
+    closed_port: 19101
+    open_url: "http://127.0.0.1:{{ open_port }}/metrics"
+    closed_url: "http://127.0.0.1:{{ closed_port }}/metrics"
+    fake_dir: "{{ lookup('env', 'TMPDIR') | default('/tmp', true) }}/fake-ne"
+    checks: ../playbooks/tasks/node-exporter-reachability.yml
+
+  tasks:
+    - name: create the fake exporter's directory
+      ansible.builtin.file:
+        path: "{{ fake_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: create the fake exporter's metrics file
+      ansible.builtin.copy:
+        dest: "{{ fake_dir }}/metrics"
+        content: "up 1\n"
+        mode: "0644"
+
+    - name: start the fake exporter on {{ open_port }}
+      ansible.builtin.command:
+        argv: [python3, -m, http.server, "{{ open_port }}",
+               --bind, 127.0.0.1, --directory, "{{ fake_dir }}"]
+      async: 120
+      poll: 0
+      changed_when: false
+
+    - name: wait for the fake exporter
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ open_port }}"
+        timeout: 10
+
+    - name: run the cases
+      block:
+        - name: a normal host answering passes
+          ansible.builtin.include_tasks: "{{ checks }}"
+          vars:
+            node_exporter_scrape_url: "{{ open_url }}"
+            node_exporter_is_private: false
+
+        - name: a private host that isn't answering passes
+          ansible.builtin.include_tasks: "{{ checks }}"
+          vars:
+            node_exporter_scrape_url: "{{ closed_url }}"
+            node_exporter_is_private: true
+
+        - name: a normal host that isn't answering fails
+          block:
+            - name: run the checks
+              ansible.builtin.include_tasks: "{{ checks }}"
+              vars:
+                node_exporter_scrape_url: "{{ closed_url }}"
+                node_exporter_is_private: false
+            - name: should not get here
+              ansible.builtin.fail:
+                msg: an unreachable exporter passed the check
+          rescue:
+            - name: check the failure came from the check, not the guard
+              ansible.builtin.assert:
+                that:
+                  - ansible_failed_task.name is
+                    not search('should not get here')
+
+        - name: a private host that is answering fails
+          block:
+            - name: run the checks
+              ansible.builtin.include_tasks: "{{ checks }}"
+              vars:
+                node_exporter_scrape_url: "{{ open_url }}"
+                node_exporter_is_private: true
+            - name: should not get here
+              ansible.builtin.fail:
+                msg: an exposed private exporter passed the check
+          rescue:
+            - name: check the failure came from the check, not the guard
+              ansible.builtin.assert:
+                that:
+                  - ansible_failed_task.name is
+                    not search('should not get here')
+
+      always:
+        - name: stop the fake exporter
+          ansible.builtin.command:
+            argv: [pkill, -f, "http.server {{ open_port }}"]
+          changed_when: false
+          failed_when: false

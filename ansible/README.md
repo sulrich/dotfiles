@@ -145,11 +145,17 @@ the latest release is:
 gh release view -R prometheus/node_exporter --json tagName -q .tagName
 ```
 
-the var tests run locally without touching any host:
+the tests run locally without touching any host or needing sudo:
 
 ```shell
 ansible-playbook -i inventory/botwerks.example.yaml tests/node-exporter-vars.yml
+ansible-playbook tests/node-exporter-reachability.yml
 ```
+
+the reachability check runs curl from the controller rather than ansible's
+`uri`/`wait_for`. on krypton, python gets "no route to host" for some lan
+hosts (bert) that curl and prometheus reach fine, most likely macos local
+network privacy.
 
 when we only want to run a playbook from a specific task onward, use the
 `--start-at-task` flag.

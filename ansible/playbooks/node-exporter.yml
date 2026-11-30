@@ -231,19 +231,5 @@
               {{ node_exporter_version }}
             quiet: true
 
-        - name: check the scrape address answers from the controller
-          ansible.builtin.uri:
-            url: "{{ node_exporter_scrape_url }}"
-          delegate_to: localhost
-          become: false
-          when: not node_exporter_is_private
-
-        - name: check a private exporter is closed from the controller
-          ansible.builtin.wait_for:
-            host: "{{ inventory_hostname }}"
-            port: "{{ node_exporter_port }}"
-            state: stopped
-            timeout: 5
-          delegate_to: localhost
-          become: false
-          when: node_exporter_is_private
+        - name: check the scrape address from the controller
+          ansible.builtin.include_tasks: tasks/node-exporter-reachability.yml
