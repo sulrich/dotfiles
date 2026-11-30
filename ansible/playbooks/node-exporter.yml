@@ -38,14 +38,18 @@
         name: node_exporter
         state: restarted
         daemon_reload: true
-      when: ansible_facts.system == 'Linux'
+      when:
+        - ansible_facts.system == 'Linux'
+        - not node_exporter_first_check
 
     - name: restart node_exporter (macos)
       listen: restart node_exporter
       community.general.launchd:
         name: "{{ node_exporter_launchd_label }}"
         state: restarted
-      when: ansible_facts.system == 'Darwin'
+      when:
+        - ansible_facts.system == 'Darwin'
+        - not node_exporter_first_check
 
   tasks:
     - name: check there's a node_exporter release for this os and arch
@@ -95,6 +99,19 @@
         create_home: false
       when: ansible_facts.system == 'Linux'
 
+    - name: check for an existing install
+      ansible.builtin.stat:
+        path: "{{ node_exporter_install_root }}"
+      register: node_exporter_root
+
+    # --check doesn't create anything, so on a host with no install yet the
+    # download, the service start and the restart handlers have nothing to
+    # work with. they're skipped in that one case and run normally otherwise.
+    - name: note whether this is a check run on a fresh host
+      ansible.builtin.set_fact:
+        node_exporter_first_check: >-
+          {{ ansible_check_mode and not node_exporter_root.stat.exists }}
+
     - name: create the install and textfile directories
       ansible.builtin.file:
         path: "{{ item }}"
@@ -112,6 +129,7 @@
         checksum: "sha256:{{ node_exporter_checksum_url }}"
         owner: root
         mode: "0644"
+      when: not node_exporter_first_check
 
     # plain tar rather than ansible.builtin.unarchive, which insists on gnu
     # tar and fails with the bsd tar that ships on macos
@@ -153,6 +171,7 @@
             enabled: true
             state: started
             daemon_reload: true
+          when: not node_exporter_first_check
 
     - name: install and start the launchd daemon (macos)
       when: ansible_facts.system == 'Darwin'
@@ -182,6 +201,7 @@
             name: "{{ node_exporter_launchd_label }}"
             enabled: true
             state: started
+          when: not node_exporter_first_check
 
     - name: apply any pending restart before checking the exporter
       ansible.builtin.meta: flush_handlers
