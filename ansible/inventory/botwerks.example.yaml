@@ -1,0 +1,41 @@
+---
+# botwerks home network inventory layout. copy to botwerks.yaml (gitignored)
+# and fill in the real hosts. use fqdns, the prometheus `node` job and
+# infra-check identify hosts as <fqdn>:9100.
+botwerks_int:
+  hosts:
+    host-a.example.net:
+    host-b.example.net:
+
+# raspberry pis, also members of botwerks_int
+botwerks_pis:
+  hosts:
+    host-b.example.net:
+
+# remote vms. a loopback listen address keeps 9100 off the internet;
+# prometheus has to reach it through a tunnel or vpn.
+botwerks_ext:
+  hosts:
+    host-c.example.net:
+      node_exporter_listen_address: 127.0.0.1
+
+# macs, kept out of botwerks_int so the apt playbooks skip them
+botwerks_macs:
+  hosts:
+    host-d.example.net:
+      ansible_connection: local
+
+# scraped by prometheus but with their own exporter packages (opnsense,
+# openwrt), so node-exporter.yml leaves them alone
+botwerks_appliances:
+  hosts:
+    gw-a.example.net:
+
+# hosts node-exporter.yml installs to. keep this in step with the prometheus
+# `node` job's targets, minus botwerks_appliances.
+node_exporter:
+  hosts:
+    host-a.example.net:
+    host-b.example.net:
+    host-c.example.net:
+    host-d.example.net:

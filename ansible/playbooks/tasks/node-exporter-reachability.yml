@@ -1,0 +1,33 @@
+---
+# controller-side reachability check for node_exporter, included by
+# node-exporter.yml and exercised by tests/node-exporter-reachability.yml.
+#
+# needs: node_exporter_scrape_url, node_exporter_is_private.
+# a normal host must answer on its scrape url. a private (loopback-only) host
+# must not.
+
+# the controller checks use curl, not uri/wait_for. on krypton, python
+# gets "no route to host" for some lan hosts (bert) that curl and
+# prometheus reach fine, most likely macos local network privacy. a
+# blocked python would also make the closed-port check pass falsely.
+- name: check the scrape address answers from the controller
+  ansible.builtin.command:
+    argv: [curl, -fsS, -m, "10", -o, /dev/null,
+           "{{ node_exporter_scrape_url }}"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  when: not node_exporter_is_private
+
+# curl exits 7 when the connection is refused and 28 on a timeout
+# (filtered). anything else, including success, fails the check.
+- name: check a private exporter is closed from the controller
+  ansible.builtin.command:
+    argv: [curl, -sS, -m, "5", -o, /dev/null,
+           "{{ node_exporter_scrape_url }}"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  register: node_exporter_outside
+  failed_when: node_exporter_outside.rc not in [7, 28]
+  when: node_exporter_is_private

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- {{ ansible_managed }} -->
+<!-- installed by ansible/playbooks/node-exporter.yml in the dotfiles repo -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{ node_exporter_launchd_label }}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node_exporter</string>
+    <string>--web.listen-address={{ node_exporter_listen }}</string>
+    <string>--collector.textfile.directory={{ node_exporter_textfile_dir }}</string>
+  </array>
+  <key>UserName</key>
+  <string>nobody</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>{{ node_exporter_darwin_log }}</string>
+</dict>
+</plist>
