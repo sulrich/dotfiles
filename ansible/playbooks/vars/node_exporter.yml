@@ -1,0 +1,57 @@
+---
+# node_exporter settings shared by every host in the fleet.
+#
+# to upgrade: check the latest release, bump the version, rerun the playbook.
+#   gh release view -R prometheus/node_exporter --json tagName -q .tagName
+node_exporter_version: "1.13.1"
+
+# prometheus and infra-check scrape every host as <fqdn>:9100.
+node_exporter_port: 9100
+
+# hosts that shouldn't be reachable from outside (elmo) set
+# node_exporter_listen_address: 127.0.0.1 in the inventory and get scraped
+# through a tunnel. don't give it a default here: vars_files outrank inventory
+# host vars and would override it. unset means all interfaces.
+node_exporter_listen: >-
+  {{ node_exporter_listen_address | default('') }}:{{ node_exporter_port }}
+node_exporter_is_private: >-
+  {{ node_exporter_listen_address | default('')
+  in ['127.0.0.1', '::1', 'localhost'] }}
+
+node_exporter_user: node_exporter
+node_exporter_install_root: /opt/node_exporter
+node_exporter_textfile_dir: /var/lib/node_exporter/textfile
+
+# macos only. linux uses the node_exporter systemd unit and the journal.
+node_exporter_launchd_label: io.prometheus.node_exporter
+node_exporter_darwin_log: /var/log/node_exporter.log
+
+# kernel machine name (ansible_facts.architecture) -> release tarball arch.
+# linux reports aarch64, macos reports arm64.
+node_exporter_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+  arm64: arm64
+  armv7l: armv7
+  armv6l: armv6
+
+# resolved per host from gathered facts. the playbook checks the arch is in
+# the map before using these.
+node_exporter_os: "{{ ansible_facts.system | lower }}"
+node_exporter_arch: "{{ node_exporter_arch_map[ansible_facts.architecture] }}"
+
+node_exporter_base_url: https://github.com/prometheus/node_exporter/releases
+node_exporter_release_url: >-
+  {{ node_exporter_base_url }}/download/v{{ node_exporter_version }}
+node_exporter_tarball: >-
+  {{ 'node_exporter-%s.%s-%s.tar.gz' | format(node_exporter_version,
+  node_exporter_os, node_exporter_arch) }}
+node_exporter_tarball_url: >-
+  {{ node_exporter_release_url }}/{{ node_exporter_tarball }}
+node_exporter_checksum_url: "{{ node_exporter_release_url }}/sha256sums.txt"
+
+# matches /metrics output from the pinned version. used as a test:
+#   when: metrics_content is search(node_exporter_running_re)
+node_exporter_running_re: >-
+  node_exporter_build_info\{[^}]*version="{{ node_exporter_version
+  | regex_escape }}"

@@ -7,6 +7,9 @@ ansible automation for setting up and configuring hosts.
 the `inventory/` directory contains host definitions:
 
 - `multipass.yaml` - defines multipass vm hosts for local development
+- `botwerks.yaml` - the home network. this repo is public, so the real file is
+  gitignored. `botwerks.example.yaml` shows the group layout; copy it and fill
+  in the hosts.
 
 ## playbooks
 
@@ -30,19 +33,6 @@ the `playbooks/` directory contains the following automation:
 
   each tool group is tagged so it can be installed/updated on its own without a
   full run. see [updating individual tools](#updating-individual-tools) below.
-
-### claude skills
-
-- `setup-claude-skills.yml` - installs personal claude skills from the private
-  `claude-skills` repo into `~/.claude/skills`:
-  - clones/updates `~/src/personal/claude-skills` over ssh
-  - symlinks each skill directory into `~/.claude/skills`
-
-  this is a separate playbook on purpose. `setup-env-user-only.yml` clones every
-  repo over https and rewrites the remote afterward so it never needs an
-  ssh-agent. `claude-skills` is private, so it has to be cloned over ssh via the
-  `github-sulrich` alias, which needs a key in the agent. run it after the
-  user-only setup has deployed the ssh configuration.
 
 ### server setup
 
@@ -70,6 +60,29 @@ the `playbooks/` directory contains the following automation:
   - lite: essential tools only (~15 packages)
   - standard: comprehensive development and system tools (~100+ packages)
   - updates apt cache and cleans up after installation
+
+### home network (botwerks)
+
+- `node-exporter.yml` - installs prometheus node_exporter on every host in the
+  `node_exporter` group (linux and macos):
+  - pinned version in `vars/node_exporter.yml`, downloaded from the upstream
+    github release for each host's os/arch and checked against the release's
+    `sha256sums.txt`
+  - unpacked to `/opt/node_exporter/<version>`, with
+    `/usr/local/bin/node_exporter` pointing at the current one, so rolling back
+    is setting the old version and rerunning
+  - same flags everywhere: port 9100, textfile collector in
+    `/var/lib/node_exporter/textfile`
+  - systemd unit on linux, launchd daemon (`io.prometheus.node_exporter`) on
+    macos
+  - removes the distro `prometheus-node-exporter` package if it's there
+  - checks the host is serving the pinned version, and that `<fqdn>:9100`
+    answers from the machine running ansible. hosts with
+    `node_exporter_listen_address: 127.0.0.1` get the opposite check: 9100
+    must be closed from outside.
+
+  the prometheus `node` job (and infra-check, which reads it through grafana)
+  expects every host as `<fqdn>:9100`.
 
 ## setup your venv
 
@@ -114,15 +127,35 @@ ansible-playbook -i "hostname.example.com," playbooks/package-management.yml
 ansible-playbook -i "hostname.example.com," playbooks/package-management.yml -e "lite_packages=true"
 ```
 
-for claude skills (requires a loaded ssh-agent key and the ssh config already
-deployed by `setup-env-user-only.yml`):
+for node_exporter (`-K` asks for the sudo password):
 
 ```shell
-ssh-add -l                        # confirm a key is available
-ansible-playbook -i "hostname.example.com," playbooks/setup-claude-skills.yml
+# dry run against one host
+ansible-playbook -K -i inventory/botwerks.yaml playbooks/node-exporter.yml \
+  --check --diff --limit argon.botwerks.net
+
+# the whole fleet
+ansible-playbook -K -i inventory/botwerks.yaml playbooks/node-exporter.yml
 ```
 
-re-run it any time to freshen the skills - it pulls the repo and relinks.
+to upgrade, bump `node_exporter_version` in `vars/node_exporter.yml` and rerun.
+the latest release is:
+
+```shell
+gh release view -R prometheus/node_exporter --json tagName -q .tagName
+```
+
+the tests run locally without touching any host or needing sudo:
+
+```shell
+ansible-playbook -i inventory/botwerks.example.yaml tests/node-exporter-vars.yml
+ansible-playbook tests/node-exporter-reachability.yml
+```
+
+the reachability check runs curl from the controller rather than ansible's
+`uri`/`wait_for`. on krypton, python gets "no route to host" for some lan
+hosts (bert) that curl and prometheus reach fine, most likely macos local
+network privacy.
 
 when we only want to run a playbook from a specific task onward, use the
 `--start-at-task` flag.

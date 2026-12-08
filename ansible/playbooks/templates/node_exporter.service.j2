@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+# installed by ansible/playbooks/node-exporter.yml in the dotfiles repo.
+[Unit]
+Description=prometheus node_exporter {{ node_exporter_version }}
+Documentation=https://github.com/prometheus/node_exporter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ node_exporter_user }}
+Group={{ node_exporter_user }}
+ExecStart=/usr/local/bin/node_exporter \
+  --web.listen-address={{ node_exporter_listen }} \
+  --collector.textfile.directory={{ node_exporter_textfile_dir }}
+Restart=on-failure
+RestartSec=5
+
+# node_exporter only reads. ProtectHome is read-only rather than yes so the
+# filesystem collector can still statfs /home.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

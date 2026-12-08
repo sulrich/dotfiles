@@ -11,3 +11,6 @@
 *.swp
 
 **/.claude/settings.local.json
+
+# claude working plans, kept out of every repo
+IMPLEMENTATION-PLAN.md
