@@ -1,10 +1,14 @@
 [include]
   path = ~/.gitconfig-conditional
 
+[credential "https://github.com"]
+  helper =
+  helper = "!f() { test \"$1\" = get && test -n \"$GH_TOKEN\" && echo password=$GH_TOKEN; }; f"
+
 [user]
   name = steve ulrich
 
-# this is an ssh specific rewrite which may be required in some instances.  
+# this is an ssh specific rewrite which may be required in some instances.
 # see notes -- ~/.notes/ssh-github-rewrites.md
 [url "github-sulrich:"]
   insteadOf = "git@github.com:sulrich/"
