@@ -1,9 +1,6 @@
 [include]
   path = ~/.gitconfig-conditional
 
-[credential "https://github.com"]
-  helper =
-  helper = "!f() { test \"$1\" = get && test -n \"$GH_TOKEN\" && echo password=$GH_TOKEN; }; f"
 
 [user]
   name = steve ulrich
@@ -16,6 +13,10 @@
 [credential]
   helper = store --file ~/.credentials/git-creds.txt
   helper = cache --timeout 30000
+
+[credential "https://github.com"]
+  helper =
+  helper = "!f() { test \"$1\" = get && test -n \"$GH_TOKEN\" && echo password=$GH_TOKEN; }; f"
 
 [difftool]
   prompt = false
