@@ -246,6 +246,13 @@ make-symlinks() {
     ['ssh/config']=".ssh/config"
   )
 
+  # work hosts are the ones with a ~/src/nexthop directory. without this link
+  # git falls back to the personal identity - see gitconfig-conditional
+  if [ -d "${HOME}/src/nexthop" ]
+  then
+    DOTFILES['git/gitconfig-work']=".gitconfig-work"
+  fi
+
   local SKIPPED=0
 
   echo "making dotfile symlinks"

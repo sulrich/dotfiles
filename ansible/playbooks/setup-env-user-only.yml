@@ -28,6 +28,10 @@
       - {src: "digrc", dest: ".digrc"}
       - {src: "flake8", dest: ".flake8"}
       - {src: "git/gitconfig", dest: ".gitconfig"}
+      # .gitconfig includes .gitconfig-conditional, which picks the work or
+      # personal identity based on where the repo lives. .gitconfig-work is
+      # linked separately, on work hosts only.
+      - {src: "gitconfig-conditional", dest: ".gitconfig-conditional"}
       - {src: "git/gitconfig-personal", dest: ".gitconfig-personal"}
       - {src: "git/gitignore", dest: ".gitignore"}
       - {src: "markdownlint.json", dest: ".markdownlintrc"}
@@ -226,6 +230,20 @@
         dest: "{{ home_dir }}/{{ item.dest }}"
         state: link
       loop: "{{ dotfiles_map }}"
+
+    # work hosts are the ones with a ~/src/nexthop directory. without this link
+    # git falls back to the personal identity - see gitconfig-conditional
+    - name: check for work source directory
+      stat:
+        path: "{{ home_dir }}/src/nexthop"
+      register: work_src_dir
+
+    - name: create work gitconfig symlink
+      file:
+        src: "{{ home_dir }}/.home/git/gitconfig-work"
+        dest: "{{ home_dir }}/.gitconfig-work"
+        state: link
+      when: work_src_dir.stat.isdir | default(false)
 
     - name: check if go is already installed locally
       stat:

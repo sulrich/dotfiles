@@ -20,8 +20,14 @@ the top-level directories and drop the appropriate `.envrc` files in
 place:
 
 ```shell
-mkdir -p ~/src/{personal,nexthop}
+mkdir -p ~/src/personal
+mkdir -p ~/src/nexthop    # work hosts only
 ```
+
+`~/src/nexthop` is what marks a host as a work host: the work gitconfig is only
+linked when it exists, otherwise git uses the personal identity everywhere.
+create it before running `install.sh make-symlinks` or the ansible playbooks, or
+rerun them afterwards.
 
 once the credential templates are populated (see below), symlink the
 relevant `.envrc` files into the hierarchy:

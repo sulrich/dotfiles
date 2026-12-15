@@ -1,10 +1,10 @@
-[includeIf "gitdir:~/src/nexthop/"]
-  path = ~/.gitconfig-work
+# personal is the default everywhere. ~/.gitconfig-work is only linked on hosts
+# with a ~/src/nexthop directory, and git ignores includes of missing files, so
+# the work rule below does nothing on personal hosts. the last match wins.
+[include]
+  path = ~/.gitconfig-personal
 
-[includeIf "gitdir:~/src/meta/"]
-  path = ~/.gitconfig-work
-
-[includeIf "gitdir:~/src/sonic/"]
+[includeIf "gitdir:~/src/"]
   path = ~/.gitconfig-work
 
 [includeIf "gitdir:~/src/personal/"]
@@ -15,5 +15,3 @@
 
 [includeIf "gitdir:~/dack/"]
   path = ~/.gitconfig-personal
-
-
