@@ -238,6 +238,49 @@ function blog-branch() {
   git co -b "${BRANCH_NAME}"
 }
 
+function github-ssh2https() {
+  # convert a github ssh remote to https.  defaults to origin, pass a remote
+  # name to convert a different one, e.g. github-ssh2https upstream
+  local remote=${1:-origin}
+  local origin_url=$(git config --get remote.${remote}.url)
+
+  if [[ -z $origin_url ]]; then
+    echo "no url found for remote: $remote"
+    return 1
+  fi
+
+  # handles the following forms:
+  #   git@github.com:owner/repo.git
+  #   ssh://git@github.com/owner/repo.git
+  #   github-sulrich:owner/repo.git  (and the github-sulrich:/owner/... variant)
+  local owner_repo
+  case $origin_url in
+    git@github.com:*)          owner_repo=${origin_url#git@github.com:} ;;
+    ssh://git@github.com/*)    owner_repo=${origin_url#ssh://git@github.com/} ;;
+    github-sulrich:*)          owner_repo=${origin_url#github-sulrich:} ;;
+    *)
+      echo "current ${remote} url is not a github ssh url: $origin_url"
+      return 1
+      ;;
+  esac
+  owner_repo=${owner_repo#/}
+  owner_repo=${owner_repo%.git}
+
+  local new_url="https://github.com/${owner_repo}.git"
+
+  echo "current ${remote} url: $origin_url"
+  echo "new ${remote} url: $new_url"
+  read -q "REPLY?change the remote ${remote} url? [y/N] "
+  echo ""
+
+  if [[ $REPLY =~ ^[Yy]$ ]]; then
+    git remote set-url $remote $new_url
+    echo "${remote} url updated to: $(git config --get remote.${remote}.url)"
+  else
+    echo "operation cancelled"
+  fi
+}
+
 function github-https2ssh() {
   # get the current directory's git remote origin url
   local origin_url=$(git config --get remote.origin.url)

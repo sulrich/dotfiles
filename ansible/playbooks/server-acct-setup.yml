@@ -26,6 +26,15 @@
     loop:
       - { src: "src/personal/dotfiles", dest: ".home" }
 
+  # install.sh only links the work gitconfig when this directory exists, and
+  # the work dotfiles aren't checked out into it until later on
+  - name: create work source directory
+    ansible.builtin.file:
+      path: /home/sulrich/src/nexthop
+      state: directory
+      owner: sulrich
+      group: sulrich
+
   ## run install.sh to make majority of config symlinks
   - name: run install.sh to make .home symlinks
     shell: /home/sulrich/.home/install.sh make-symlinks
