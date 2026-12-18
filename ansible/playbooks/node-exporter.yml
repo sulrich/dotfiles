@@ -8,6 +8,7 @@
 # - every host runs the same flags (listen port, textfile collector dir) so
 #   the prometheus `node` job and infra-check see the same metrics everywhere
 # - linux runs it under systemd, macos under launchd
+# - debian/ubuntu hosts also export pending apt upgrades and reboot state
 #
 # run from ansible/:
 #   ansible-playbook -K -i inventory/botwerks.yaml playbooks/node-exporter.yml
@@ -173,6 +174,10 @@
             daemon_reload: true
           when: not node_exporter_first_check
 
+    - name: set up the apt and reboot metrics
+      ansible.builtin.include_tasks: tasks/node-apt-metrics.yml
+      when: ansible_facts.os_family == 'Debian'
+
     - name: install and start the launchd daemon (macos)
       when: ansible_facts.system == 'Darwin'
       block:
@@ -230,6 +235,19 @@
               {{ inventory_hostname }} is not serving node_exporter
               {{ node_exporter_version }}
             quiet: true
+
+        - name: check the apt and reboot metrics are served
+          ansible.builtin.assert:
+            that:
+              - node_exporter_scrape.content is
+                search('node_apt_upgrades_pending ')
+              - node_exporter_scrape.content is
+                search('node_reboot_required ')
+            fail_msg: >-
+              {{ inventory_hostname }} is not serving the apt metrics. see
+              journalctl -u node-apt-metrics
+            quiet: true
+          when: ansible_facts.os_family == 'Debian'
 
         - name: check the scrape address from the controller
           ansible.builtin.include_tasks: tasks/node-exporter-reachability.yml

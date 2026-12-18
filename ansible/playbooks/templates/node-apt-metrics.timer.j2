@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+# installed by ansible/playbooks/node-exporter.yml in the dotfiles repo.
+[Unit]
+Description=refresh apt and reboot metrics hourly
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
