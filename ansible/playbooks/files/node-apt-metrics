@@ -1,0 +1,49 @@
+#!/bin/sh
+# node-apt-metrics - write pending apt upgrade and reboot state for
+# node_exporter's textfile collector.
+#
+# usage: node-apt-metrics /path/to/apt.prom
+#
+# installed by ansible/playbooks/node-exporter.yml in the dotfiles repo and run
+# by node-apt-metrics.timer. if apt fails the old file is left alone, the unit
+# fails, and node_textfile_mtime_seconds stops advancing.
+set -eu
+
+OUT="${1:?usage: node-apt-metrics /path/to/apt.prom}"
+
+# overridden by the tests
+REBOOT_REQUIRED_FILE="${REBOOT_REQUIRED_FILE:-/run/reboot-required}"
+APT_UPDATE_STAMP="${APT_UPDATE_STAMP:-/var/lib/apt/periodic/update-success-stamp}"
+
+# dist-upgrade rather than upgrade: new kernels arrive as new packages, which
+# plain upgrade holds back. -s only simulates, so it doesn't need apt's locks.
+PLAN="$(LC_ALL=C apt-get -s -o Debug::NoLocking=1 dist-upgrade)"
+PENDING="$(printf '%s\n' "${PLAN}" | awk '/^Inst / { n++ } END { print n + 0 }')"
+
+REBOOT=0
+if [ -e "${REBOOT_REQUIRED_FILE}" ]; then
+  REBOOT=1
+fi
+
+# write then rename so node_exporter never reads a partial file. it only reads
+# *.prom, so it ignores the temp file.
+TMP="$(mktemp "${OUT}.XXXXXX")"
+trap 'rm -f "${TMP}"' EXIT
+
+{
+  echo "# HELP node_apt_upgrades_pending Packages apt would upgrade or add."
+  echo "# TYPE node_apt_upgrades_pending gauge"
+  echo "node_apt_upgrades_pending ${PENDING}"
+  echo "# HELP node_reboot_required 1 if an installed update needs a reboot."
+  echo "# TYPE node_reboot_required gauge"
+  echo "node_reboot_required ${REBOOT}"
+  # a pending count of 0 means nothing if the package lists are stale
+  if [ -e "${APT_UPDATE_STAMP}" ]; then
+    echo "# HELP node_apt_lists_updated_timestamp_seconds Last good apt update."
+    echo "# TYPE node_apt_lists_updated_timestamp_seconds gauge"
+    echo "node_apt_lists_updated_timestamp_seconds $(date -r "${APT_UPDATE_STAMP}" +%s)"
+  fi
+} > "${TMP}"
+
+chmod 0644 "${TMP}"
+mv "${TMP}" "${OUT}"

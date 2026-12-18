@@ -1,0 +1,50 @@
+---
+# apt and reboot metrics for node_exporter's textfile collector, included by
+# node-exporter.yml on debian/ubuntu hosts.
+#
+# needs: node_exporter_textfile_dir.
+
+# ubuntu only writes /run/reboot-required, and the last apt update stamp, when
+# this is installed
+- name: install update-notifier-common
+  ansible.builtin.apt:
+    name: update-notifier-common
+    state: present
+  when: ansible_facts.distribution == 'Ubuntu'
+
+- name: install the node-apt-metrics script
+  ansible.builtin.copy:
+    src: files/node-apt-metrics
+    dest: /usr/local/bin/node-apt-metrics
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: install the node-apt-metrics units
+  ansible.builtin.template:
+    src: "templates/node-apt-metrics.{{ item }}.j2"
+    dest: "/etc/systemd/system/node-apt-metrics.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  register: node_apt_metrics_units
+
+# --check doesn't install the units, so there's nothing to start
+- name: run node-apt-metrics now and on a timer
+  when: not ansible_check_mode
+  block:
+    - name: enable and start the timer
+      ansible.builtin.systemd_service:
+        name: node-apt-metrics.timer
+        enabled: true
+        state: >-
+          {{ 'restarted' if node_apt_metrics_units is changed else 'started' }}
+        daemon_reload: true
+
+    # a oneshot always reports changed when started
+    - name: write the metrics once so a failure shows up here
+      ansible.builtin.systemd_service:
+        name: node-apt-metrics.service
+        state: started
+      changed_when: false

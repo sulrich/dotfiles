@@ -1,0 +1,134 @@
+---
+# runs playbooks/files/node-apt-metrics against a fake apt-get. no sudo, no
+# remote hosts. run from ansible/:
+#   ansible-playbook tests/node-apt-metrics.yml
+- name: node-apt-metrics script checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    tmp_root: "{{ lookup('env', 'TMPDIR') | default('/tmp', true) }}"
+    work: "{{ tmp_root }}/node-apt-metrics-test"
+    script: "{{ playbook_dir }}/../playbooks/files/node-apt-metrics"
+    prom: "{{ work }}/apt.prom"
+    # set per case
+    fake_rc: "0"
+    fake_output: ""
+    fake_env:
+      PATH: "{{ work }}:/usr/bin:/bin"
+      FAKE_OUTPUT: "{{ fake_output }}"
+      FAKE_RC: "{{ fake_rc }}"
+      REBOOT_REQUIRED_FILE: "{{ work }}/reboot-required"
+      APT_UPDATE_STAMP: "{{ work }}/update-success-stamp"
+    two_upgrades: |
+      The following packages will be upgraded:
+        curl linux-generic
+      Inst curl [8.5.0-1] (8.5.0-2 Ubuntu:24.04/noble-updates [arm64])
+      Inst linux-generic [6.8.0.1] (6.8.0.2 Ubuntu:24.04/noble-security [arm64])
+      Conf curl (8.5.0-2 Ubuntu:24.04/noble-updates [arm64])
+      Conf linux-generic (6.8.0.2 Ubuntu:24.04/noble-security [arm64])
+
+  tasks:
+    - name: start from an empty work directory
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: "{{ item }}"
+        mode: "0755"
+      loop: [absent, directory]
+
+    - name: create the fake apt-get
+      ansible.builtin.copy:
+        dest: "{{ work }}/apt-get"
+        content: |
+          #!/bin/sh
+          printf '%s\n' "$FAKE_OUTPUT"
+          exit "$FAKE_RC"
+        mode: "0755"
+
+    - name: run with nothing pending
+      ansible.builtin.command:
+        argv: [sh, "{{ script }}", "{{ prom }}"]
+      environment: "{{ fake_env }}"
+      changed_when: false
+
+    - name: nothing pending reports zeros and no list timestamp
+      ansible.builtin.assert:
+        that:
+          - "'node_apt_upgrades_pending 0' in lines"
+          - "'node_reboot_required 0' in lines"
+          - lines is not search('node_apt_lists_updated_timestamp_seconds')
+      vars:
+        lines: "{{ lookup('file', prom).splitlines() }}"
+
+    - name: flag a reboot
+      ansible.builtin.copy:
+        dest: "{{ work }}/reboot-required"
+        content: "*** System restart required ***\n"
+        mode: "0644"
+
+    - name: set the last apt update time
+      ansible.builtin.file:
+        path: "{{ work }}/update-success-stamp"
+        state: touch
+        modification_time: "202612010000.00"
+        mode: "0644"
+
+    - name: run with two upgrades and a reboot pending
+      ansible.builtin.command:
+        argv: [sh, "{{ script }}", "{{ prom }}"]
+      environment: "{{ fake_env }}"
+      vars:
+        fake_output: "{{ two_upgrades }}"
+      changed_when: false
+
+    - name: read the timestamp the script should report
+      ansible.builtin.stat:
+        path: "{{ work }}/update-success-stamp"
+      register: stamp
+
+    - name: pending upgrades, reboot and list timestamp are reported
+      ansible.builtin.assert:
+        that:
+          - "'node_apt_upgrades_pending 2' in lines"
+          - "'node_reboot_required 1' in lines"
+          - stamp_line in lines
+      vars:
+        lines: "{{ lookup('file', prom).splitlines() }}"
+        stamp_line: >-
+          node_apt_lists_updated_timestamp_seconds
+          {{ stamp.stat.mtime | int }}
+
+    # node_exporter runs as its own user, so it needs to read root's file
+    - name: check the metrics file mode
+      ansible.builtin.stat:
+        path: "{{ prom }}"
+      register: prom_stat
+      failed_when: prom_stat.stat.mode != '0644'
+
+    - name: run with apt-get failing
+      ansible.builtin.command:
+        argv: [sh, "{{ script }}", "{{ prom }}"]
+      environment: "{{ fake_env }}"
+      vars:
+        fake_rc: "100"
+      register: broken
+      changed_when: false
+      failed_when: broken.rc == 0
+
+    - name: an apt failure keeps the last good metrics
+      ansible.builtin.assert:
+        that: "'node_apt_upgrades_pending 2' in lines"
+      vars:
+        lines: "{{ lookup('file', prom).splitlines() }}"
+
+    - name: list what's left in the work directory
+      ansible.builtin.find:
+        paths: "{{ work }}"
+        patterns: "apt.prom.*"
+      register: leftovers
+      failed_when: leftovers.matched > 0
+
+    - name: clean up
+      ansible.builtin.file:
+        path: "{{ work }}"
+        state: absent

@@ -76,6 +76,14 @@ the `playbooks/` directory contains the following automation:
   - systemd unit on linux, launchd daemon (`io.prometheus.node_exporter`) on
     macos
   - removes the distro `prometheus-node-exporter` package if it's there
+  - on debian/ubuntu, an hourly timer (`node-apt-metrics.timer`) writes these
+    to the textfile collector:
+    - `node_apt_upgrades_pending` - packages `apt-get dist-upgrade` would
+      install
+    - `node_reboot_required` - 1 when `/run/reboot-required` exists
+    - `node_apt_lists_updated_timestamp_seconds` - last successful
+      `apt update`. the pending count is only as fresh as this. it's missing
+      until the first update after `update-notifier-common` is installed
   - checks the host is serving the pinned version, and that `<fqdn>:9100`
     answers from the machine running ansible. hosts with
     `node_exporter_listen_address: 127.0.0.1` get the opposite check: 9100
@@ -150,6 +158,7 @@ the tests run locally without touching any host or needing sudo:
 ```shell
 ansible-playbook -i inventory/botwerks.example.yaml tests/node-exporter-vars.yml
 ansible-playbook tests/node-exporter-reachability.yml
+ansible-playbook tests/node-apt-metrics.yml
 ```
 
 the reachability check runs curl from the controller rather than ansible's
