@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# installed by ansible/playbooks/rsyslog-forward.yml in the dotfiles repo.
+#
+# the action has its own in-memory queue and retries forever, so local logging
+# carries on when the server's name doesn't resolve (early in boot, say).
+# messages sent while the server is down are lost, udp can't tell.
+*.* action(
+  type="omfwd"
+  target="{{ rsyslog_forward_server }}"
+  port="{{ rsyslog_forward_port }}"
+  protocol="{{ rsyslog_forward_protocol }}"
+  queue.type="LinkedList"
+  action.resumeRetryCount="-1"
+)

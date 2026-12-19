@@ -1,0 +1,30 @@
+---
+# exercises playbooks/tasks/new-server-preflight.yml with made-up facts and
+# the hosts in the example inventory. no sudo, no remote hosts. run from
+# ansible/:
+#   ansible-playbook -i inventory/botwerks.example.yaml \
+#     tests/new-server-preflight.yml
+#
+# the "fatal" lines in the output are the expected failures, caught by rescue.
+- name: new-server preflight checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    preflight_checks: >-
+      {{ playbook_dir }}/../playbooks/tasks/new-server-preflight.yml
+    preflight_cases:
+      - {host: host-a.example.net, version: "24.04", passes: true}
+      - {host: host-a.example.net, version: "26.04", passes: true}
+      - {host: host-a.example.net, version: "22.04", passes: false}
+      # a remote vm isn't expected to be in the lan groups
+      - {host: host-c.example.net, version: "24.04", passes: true}
+      # in none of the server groups
+      - {host: gw-a.example.net, version: "24.04", passes: false}
+
+  tasks:
+    - name: run the cases
+      ansible.builtin.include_tasks: tasks/preflight-case.yml
+      loop: "{{ preflight_cases }}"
+      loop_control:
+        loop_var: preflight_case
