@@ -1,0 +1,27 @@
+---
+# one case for tests/new-server-preflight.yml. needs: preflight_case and
+# preflight_checks, the path of the tasks being tested.
+- name: run the preflight checks for the case
+  block:
+    - name: run the checks
+      ansible.builtin.include_tasks: "{{ preflight_checks }}"
+      vars:
+        inventory_hostname: "{{ preflight_case.host }}"
+        group_names: "{{ hostvars[preflight_case.host].group_names }}"
+        ansible_facts:
+          distribution: Ubuntu
+          distribution_version: "{{ preflight_case.version }}"
+
+    - name: note the checks passed
+      ansible.builtin.set_fact:
+        preflight_passed: true
+  rescue:
+    - name: note the checks failed
+      ansible.builtin.set_fact:
+        preflight_passed: false
+
+- name: check the result is the expected one
+  ansible.builtin.assert:
+    that: preflight_passed == preflight_case.passes
+    fail_msg: "wrong result for {{ preflight_case }}"
+    quiet: true

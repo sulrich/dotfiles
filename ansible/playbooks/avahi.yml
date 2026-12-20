@@ -1,0 +1,49 @@
+---
+# avahi.yml - announce hosts and their ssh service over mdns, so they show up
+# as <hostname>.local and in bonjour browsers.
+#
+# mdns only works on the local network, so this covers botwerks_int and not
+# the remote vms in botwerks_ext.
+#
+# run from ansible/:
+#   ansible-playbook -K -i inventory/botwerks.yaml playbooks/avahi.yml
+
+- name: install avahi and advertise ssh
+  hosts: botwerks_int
+  become: true
+
+  # --check doesn't install the package, so there may be no unit to act on.
+  # the service steps are skipped there.
+  handlers:
+    - name: restart avahi-daemon
+      ansible.builtin.systemd_service:
+        name: avahi-daemon
+        state: restarted
+      when: not ansible_check_mode
+
+  tasks:
+    # libnss-mdns lets the host itself resolve .local names
+    - name: install avahi
+      ansible.builtin.apt:
+        name:
+          - avahi-daemon
+          - libnss-mdns
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: advertise ssh
+      ansible.builtin.copy:
+        src: files/avahi-ssh.service
+        dest: /etc/avahi/services/ssh.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: restart avahi-daemon
+
+    - name: enable and start avahi-daemon
+      ansible.builtin.systemd_service:
+        name: avahi-daemon
+        enabled: true
+        state: started
+      when: not ansible_check_mode

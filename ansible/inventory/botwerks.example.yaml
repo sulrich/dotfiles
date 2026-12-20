@@ -2,6 +2,9 @@
 # botwerks home network inventory layout. copy to botwerks.yaml (gitignored)
 # and fill in the real hosts. use fqdns, the prometheus `node` job and
 # infra-check identify hosts as <fqdn>:9100.
+
+# ubuntu hosts on the home network. avahi.yml and rsyslog-forward.yml cover
+# this group. a new server goes here and in node_exporter below.
 botwerks_int:
   hosts:
     host-a.example.net:

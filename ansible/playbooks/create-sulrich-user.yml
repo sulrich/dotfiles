@@ -2,7 +2,8 @@
 - name: configure sulrich user
   hosts: all
   become: true
-  remote_user: ubuntu
+  # the account a fresh install comes with
+  remote_user: "{{ bootstrap_user | default('ubuntu') }}"
 
   vars:
     username: sulrich

@@ -1,0 +1,59 @@
+---
+# new-server.yml - take a fresh ubuntu 24.04/26.04 server to ready-to-use by
+# running the other playbooks in order. safe to rerun.
+#
+# add the host to the inventory first, then run from ansible/:
+#   ansible-playbook -i inventory/botwerks.yaml playbooks/new-server.yml \
+#     --limit host.botwerks.net
+#
+# - the first two plays log in as `ubuntu`, the cloud image default. use
+#   -e bootstrap_user=NAME for another account. the rest log in as you.
+# - each step has a tag, so --tags and --skip-tags pick steps.
+
+- name: preflight checks
+  hosts: all
+  remote_user: "{{ bootstrap_user | default('ubuntu') }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tags: [always]
+
+  tasks:
+    # several of the playbooks below use `hosts: all`, which would include
+    # the macs and the routers
+    - name: check the run is limited to specific hosts
+      ansible.builtin.assert:
+        that: ansible_limit is defined
+        fail_msg: pick the new server with --limit
+        quiet: true
+      run_once: true
+
+    - name: gather facts
+      ansible.builtin.setup:
+
+    - name: run the host checks
+      ansible.builtin.include_tasks: tasks/new-server-preflight.yml
+
+- name: create the user account
+  import_playbook: create-sulrich-user.yml
+  tags: [user]
+
+- name: install packages
+  import_playbook: package-management.yml
+  tags: [packages]
+
+- name: set up avahi
+  import_playbook: avahi.yml
+  tags: [avahi]
+
+- name: set up syslog forwarding
+  import_playbook: rsyslog-forward.yml
+  tags: [rsyslog]
+
+- name: set up node_exporter
+  import_playbook: node-exporter.yml
+  tags: [node_exporter]
+
+# last because it's the slowest, and it needs the packages above
+- name: set up the user environment
+  import_playbook: setup-env-user-only.yml
+  tags: [userenv]

@@ -1,0 +1,30 @@
+---
+# checks new-server.yml makes on each host before changing anything, included
+# by that playbook and exercised by tests/new-server-preflight.yml.
+#
+# needs: gathered facts (or ansible_facts.distribution and
+# distribution_version), and the host's groups.
+
+- name: check the host runs a supported ubuntu release
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version in ['24.04', '26.04']
+    fail_msg: >-
+      {{ inventory_hostname }} runs {{ ansible_facts.distribution }}
+      {{ ansible_facts.distribution_version }}. this supports ubuntu 24.04
+      and 26.04.
+    quiet: true
+
+# avahi, rsyslog and node_exporter pick their hosts by group. a host missing
+# from a group would be skipped without an error. remote vms only get what
+# their groups say.
+- name: check the host is in the groups the service playbooks use
+  ansible.builtin.assert:
+    that: >-
+      'botwerks_ext' in group_names or
+      ('botwerks_int' in group_names and 'node_exporter' in group_names)
+    fail_msg: >-
+      add {{ inventory_hostname }} to botwerks_int and node_exporter (or to
+      botwerks_ext for a remote vm) in the inventory.
+    quiet: true

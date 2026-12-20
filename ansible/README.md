@@ -63,6 +63,26 @@ the `playbooks/` directory contains the following automation:
 
 ### home network (botwerks)
 
+- `new-server.yml` - takes a fresh ubuntu 24.04/26.04 server to ready-to-use.
+  it runs these in order, each with its own tag:
+
+  | tag | playbook |
+  | --- | --- |
+  | `user` | `create-sulrich-user.yml` |
+  | `packages` | `package-management.yml` |
+  | `avahi` | `avahi.yml` |
+  | `rsyslog` | `rsyslog-forward.yml` |
+  | `node_exporter` | `node-exporter.yml` |
+  | `userenv` | `setup-env-user-only.yml` |
+
+  see [bringing up a new server](#bringing-up-a-new-server).
+- `avahi.yml` - installs avahi on `botwerks_int` hosts and advertises ssh, so
+  they resolve as `<hostname>.local`
+- `rsyslog-forward.yml` - sends a copy of every syslog message from
+  `botwerks_int` hosts to `snuffles.botwerks.net` over udp 514. it's a drop-in
+  (`/etc/rsyslog.d/10-forward.conf`), local logs stay as ubuntu ships them.
+  remote vms are left out: snuffles has a private address and udp syslog is
+  cleartext.
 - `node-exporter.yml` - installs prometheus node_exporter on every host in the
   `node_exporter` group (linux and macos):
   - pinned version in `vars/node_exporter.yml`, downloaded from the upstream
@@ -135,6 +155,49 @@ ansible-playbook -i "hostname.example.com," playbooks/package-management.yml
 ansible-playbook -i "hostname.example.com," playbooks/package-management.yml -e "lite_packages=true"
 ```
 
+### bringing up a new server
+
+1. add the host to `botwerks_int` and `node_exporter` in
+   `inventory/botwerks.yaml` (a remote vm goes in `botwerks_ext` instead).
+2. ssh to it once as `ubuntu` to accept the host key.
+3. sign in to 1password (`op`), the user's public keys come from there.
+4. run the playbook:
+
+```shell
+ansible-playbook -i inventory/botwerks.yaml playbooks/new-server.yml \
+  --limit host.botwerks.net
+
+# when the installer created some other account
+ansible-playbook -i inventory/botwerks.yaml playbooks/new-server.yml \
+  --limit host.botwerks.net -e bootstrap_user=NAME
+
+# without the go/rust/node/neovim setup, which is the slow part
+ansible-playbook -i inventory/botwerks.yaml playbooks/new-server.yml \
+  --limit host.botwerks.net --skip-tags userenv
+```
+
+it won't run without `--limit`, and it's safe to rerun. add the host to the
+prometheus `node` job as well, that config isn't managed here.
+
+ubuntu 26.04 uses `sudo-rs`, and ansible-core 2.20 times out waiting for its
+password prompt. passwordless sudo is fine. for hosts that ask for a password,
+upgrade ansible in the venv (2.22.1 works) or add
+`-e ansible_become_exe=sudo.ws` to use the classic sudo.
+
+to add avahi and syslog forwarding to the hosts that are already running:
+
+```shell
+ansible-playbook -K -i inventory/botwerks.yaml playbooks/avahi.yml
+ansible-playbook -K -i inventory/botwerks.yaml playbooks/rsyslog-forward.yml
+```
+
+udp gives no delivery confirmation, so check it by logging something and
+looking for it on snuffles:
+
+```shell
+logger -t syslog-test "hello from $(hostname)"
+```
+
 for node_exporter (`-K` asks for the sudo password):
 
 ```shell
@@ -159,6 +222,8 @@ the tests run locally without touching any host or needing sudo:
 ansible-playbook -i inventory/botwerks.example.yaml tests/node-exporter-vars.yml
 ansible-playbook tests/node-exporter-reachability.yml
 ansible-playbook tests/node-apt-metrics.yml
+ansible-playbook tests/rsyslog-forward.yml
+ansible-playbook -i inventory/botwerks.example.yaml tests/new-server-preflight.yml
 ```
 
 the reachability check runs curl from the controller rather than ansible's

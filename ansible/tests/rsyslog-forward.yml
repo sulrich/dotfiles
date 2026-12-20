@@ -1,0 +1,33 @@
+---
+# renders playbooks/templates/10-forward.conf.j2 and checks the parts that
+# matter for delivery. no sudo, no remote hosts. run from ansible/:
+#   ansible-playbook tests/rsyslog-forward.yml
+- name: rsyslog forwarding rule
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    rsyslog_forward_server: logs.example.net
+    rsyslog_forward_port: 5514
+    rsyslog_forward_protocol: udp
+    rule: >-
+      {{ lookup('template', '../playbooks/templates/10-forward.conf.j2') }}
+
+  tasks:
+    - name: every facility and priority is forwarded
+      ansible.builtin.assert:
+        that: rule is search('(?m)^\*\.\* action\($')
+
+    - name: messages go to the configured server, port and protocol
+      ansible.builtin.assert:
+        that:
+          - rule is search('target="logs.example.net"')
+          - rule is search('port="5514"')
+          - rule is search('protocol="udp"')
+
+    # without its own queue, a stuck forward holds up local logging
+    - name: the action has its own queue and keeps retrying
+      ansible.builtin.assert:
+        that:
+          - rule is search('queue.type="LinkedList"')
+          - rule is search('action.resumeRetryCount="-1"')

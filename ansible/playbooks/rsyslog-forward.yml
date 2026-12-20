@@ -1,0 +1,62 @@
+---
+# rsyslog-forward.yml - send a copy of every syslog message to the central
+# syslog server. local logging in /var/log is left as ubuntu ships it.
+#
+# the server is on the home network and syslog over udp is cleartext, so this
+# covers botwerks_int and not the remote vms in botwerks_ext.
+#
+# run from ansible/:
+#   ansible-playbook -K -i inventory/botwerks.yaml playbooks/rsyslog-forward.yml
+
+- name: forward syslog to the central server
+  hosts: botwerks_int
+  become: true
+  vars:
+    # snuffles only listens on udp, 514/tcp is refused (checked 2026-12-19)
+    rsyslog_forward_server: snuffles.botwerks.net
+    rsyslog_forward_port: 514
+    rsyslog_forward_protocol: udp
+
+  # --check doesn't install the package, so there may be no unit to act on.
+  # the service steps are skipped there.
+  handlers:
+    - name: restart rsyslog
+      ansible.builtin.systemd_service:
+        name: rsyslog
+        state: restarted
+      when: not ansible_check_mode
+
+  tasks:
+    - name: install rsyslog
+      ansible.builtin.apt:
+        name: rsyslog
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    # 10- sorts ahead of the distro and package rules, so a `stop` in one of
+    # them can't keep a message from being forwarded
+    - name: install the forwarding rule
+      ansible.builtin.template:
+        src: templates/10-forward.conf.j2
+        dest: /etc/rsyslog.d/10-forward.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: restart rsyslog
+
+    # fails the play before the handler restarts rsyslog with a bad config.
+    # not done with the template's `validate`, since ubuntu's apparmor profile
+    # for rsyslogd doesn't let it read ansible's temp files.
+    - name: check the rsyslog config
+      ansible.builtin.command:
+        argv: [rsyslogd, -N1]
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: enable and start rsyslog
+      ansible.builtin.systemd_service:
+        name: rsyslog
+        enabled: true
+        state: started
+      when: not ansible_check_mode
