@@ -1,0 +1,36 @@
+---
+# unattended-upgrades.yml - install security updates automatically, every day.
+#
+# which updates get installed is left as the distro ships it
+# (/etc/apt/apt.conf.d/50unattended-upgrades). it doesn't reboot the host, see
+# the node_reboot_required metric for that.
+#
+# run from ansible/:
+#   ansible-playbook -K -i inventory/botwerks.yaml \
+#     playbooks/unattended-upgrades.yml
+
+- name: enable automatic security updates
+  hosts: botwerks_int:botwerks_ext
+  become: true
+
+  tasks:
+    - name: install unattended-upgrades
+      ansible.builtin.apt:
+        name:
+          - unattended-upgrades
+          - apt-listchanges
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    # what `dpkg-reconfigure unattended-upgrades` writes when you answer yes.
+    # kept identical, so package upgrades don't see a local change.
+    - name: turn on the daily run
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        owner: root
+        group: root
+        mode: "0644"

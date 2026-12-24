@@ -69,13 +69,20 @@ the `playbooks/` directory contains the following automation:
   | tag | playbook |
   | --- | --- |
   | `user` | `create-sulrich-user.yml` |
+  | `locale` | `locale.yml` |
   | `packages` | `package-management.yml` |
+  | `unattended_upgrades` | `unattended-upgrades.yml` |
   | `avahi` | `avahi.yml` |
   | `rsyslog` | `rsyslog-forward.yml` |
   | `node_exporter` | `node-exporter.yml` |
   | `userenv` | `setup-env-user-only.yml` |
 
   see [bringing up a new server](#bringing-up-a-new-server).
+- `locale.yml` - generates `en_US.UTF-8` and makes it the system default on
+  `botwerks_int` and `botwerks_ext` hosts
+- `unattended-upgrades.yml` - turns on daily automatic security updates on
+  `botwerks_int` and `botwerks_ext` hosts. it doesn't reboot them, watch
+  `node_reboot_required` for that.
 - `avahi.yml` - installs avahi on `botwerks_int` hosts and advertises ssh, so
   they resolve as `<hostname>.local`
 - `rsyslog-forward.yml` - sends a copy of every syslog message from
@@ -184,15 +191,17 @@ password prompt. passwordless sudo is fine. for hosts that ask for a password,
 upgrade ansible in the venv (2.22.1 works) or add
 `-e ansible_become_exe=sudo.ws` to use the classic sudo.
 
-to add avahi and syslog forwarding to the hosts that are already running:
+to add these to the hosts that are already running:
 
 ```shell
+ansible-playbook -K -i inventory/botwerks.yaml playbooks/locale.yml
+ansible-playbook -K -i inventory/botwerks.yaml playbooks/unattended-upgrades.yml
 ansible-playbook -K -i inventory/botwerks.yaml playbooks/avahi.yml
 ansible-playbook -K -i inventory/botwerks.yaml playbooks/rsyslog-forward.yml
 ```
 
-udp gives no delivery confirmation, so check it by logging something and
-looking for it on snuffles:
+syslog over udp gives no delivery confirmation, so check it by logging something
+and looking for it on snuffles:
 
 ```shell
 logger -t syslog-test "hello from $(hostname)"
