@@ -37,9 +37,17 @@
   import_playbook: create-sulrich-user.yml
   tags: [user]
 
+- name: set the locale
+  import_playbook: locale.yml
+  tags: [locale]
+
 - name: install packages
   import_playbook: package-management.yml
   tags: [packages]
+
+- name: enable automatic security updates
+  import_playbook: unattended-upgrades.yml
+  tags: [unattended_upgrades]
 
 - name: set up avahi
   import_playbook: avahi.yml

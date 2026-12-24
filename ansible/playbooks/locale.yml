@@ -1,0 +1,37 @@
+---
+# locale.yml - generate the en_US.UTF-8 locale and make it the system default.
+# new logins pick it up.
+#
+# run from ansible/:
+#   ansible-playbook -K -i inventory/botwerks.yaml playbooks/locale.yml
+
+- name: set the system locale
+  hosts: botwerks_int:botwerks_ext
+  become: true
+  vars:
+    system_locale: en_US.UTF-8
+
+  tasks:
+    # minimal images leave this out
+    - name: install the locales package
+      ansible.builtin.apt:
+        name: locales
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: generate the locale
+      community.general.locale_gen:
+        name: "{{ system_locale }}"
+        state: present
+
+    # the same file update-locale writes
+    - name: make it the default
+      ansible.builtin.lineinfile:
+        path: /etc/default/locale
+        regexp: '^LANG='
+        line: "LANG={{ system_locale }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
